@@ -13,8 +13,8 @@ class Document:
     description: str
 
 
-def load_documents(movies_path: Path) -> List[Document]:
-    with open(movies_path, "r") as f:
+def load_documents(doc_path: Path) -> List[Document]:
+    with open(doc_path, "r") as f:
         movies_json = json.load(f)
 
     movies = movies_json["movies"] if "movies" in movies_json else []

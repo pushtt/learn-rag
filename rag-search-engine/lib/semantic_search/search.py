@@ -1,11 +1,9 @@
 import json
 import re
-from functools import reduce
-from typing import Dict, List, Optional, Tuple, TypeAlias
+from typing import Dict, List, Tuple, TypeAlias
 
 import numpy as np
 from sentence_transformers import SentenceTransformer
-from typing_extensions import Doc
 
 from lib.models.movie import MOVIE_PATH, Document, load_documents
 from lib.semantic_search.config import (
@@ -13,6 +11,7 @@ from lib.semantic_search.config import (
     CHUNK_METADATA_CACHE_PATH,
     EMBEDDING_CACHE_PATH,
     LLM_MODEL,
+    SCORE_PRECISION,
 )
 from lib.semantic_search.utils import cosine_similarity
 
@@ -64,7 +63,7 @@ class SemanticSearch:
             return self.build_embeddings(documents)
 
     def search(self, query: str, limit: int) -> Dict:
-        if not self.embeddings.any():
+        if self.embeddings is None:
             raise ValueError(
                 "No embeddings loaded. Call `load_or_create_embeddings` first."
             )
@@ -79,76 +78,6 @@ class SemanticSearch:
             similarity.append(tuple([self.documents[idx].id, similarity_score]))
 
         return dict(sorted(similarity, key=lambda t: t[1], reverse=True)[:limit])
-
-
-class ChunkedSemanticSearch(SemanticSearch):
-    def __init__(
-        self, model: SentenceTransformer = SentenceTransformer(LLM_MODEL)
-    ) -> None:
-        super().__init__(model)
-        self.chunk_embeddings = None
-        self.chunk_metadata = None
-        self._documents: List[Document] | None = None
-        self._doc_map: Dict[int, Document] | None = None
-
-    @property
-    def doc_map(self) -> Dict[int, Document]:
-        if self._doc_map is None:
-            self._doc_map = {}
-        return self.doc_map
-
-    @doc_map.setter
-    def doc_map(self, document: Document) -> None:
-        self.doc_map[document.id] = document
-
-    @property
-    def documents(self) -> List[Document]:
-        if self._documents is None:
-            self._documents = []
-        return self._documents
-
-    @documents.setter
-    def documents(self, value: List[Document]) -> None:
-        self._documents = value
-
-    def build_chunk_embeddings(self, documents: List[Document]):
-        self.documents.extend(documents)
-        all_chunks: List[str] = []
-        chunk_metadata: List[Dict] = []
-
-        for doc_idx, document in enumerate(documents):
-            if document.description.strip(" ") == "":
-                continue
-            self.doc_map = document
-            chunks = semantic_chunk(document.description, max_chunk_size=4, overlap=1)
-            for chunk_idx, chunk in enumerate(chunks):
-                all_chunks.append(chunk)
-                chunk_metadata.append({tuple([doc_idx, chunk_idx, len(chunks)]): None})
-
-        self.chunk_embeddings = self.model.encode(all_chunks, show_progress_bar=True)
-        self.chunk_metadata = chunk_metadata
-        with open(CHUNK_EMBEDDING_CACHE_PATH, "wb") as f:
-            np.save(f, self.chunk_embeddings)
-
-        with open(CHUNK_METADATA_CACHE_PATH, "w") as f:
-            json.dump(
-                {"chunks": chunk_metadata, "total_chunks": len(all_chunks)}, f, indent=2
-            )
-        return self.chunk_embeddings
-
-    def load_or_create_chunk_embeddings(self, documents: List[Document]):
-        self.documents = documents
-        for doc in documents:
-            self.document_map[doc.id] = doc
-
-        if CHUNK_EMBEDDING_CACHE_PATH.exists() and CHUNK_METADATA_CACHE_PATH.exists():
-            self.chunk_embeddings = np.load(CHUNK_EMBEDDING_CACHE_PATH)
-            with open(CHUNK_METADATA_CACHE_PATH, "r") as f:
-                self.chunk_metadata = json.load(f)
-
-            return self.chunk_embeddings
-        else:
-            return self.build_chunk_embeddings(documents)
 
 
 def verify_model() -> None:
@@ -194,6 +123,116 @@ def search_semantic(query: str, limit: int):
         print(f"{ss.document_map[doc_id].description[:100]}")
 
 
+class ChunkedSemanticSearch(SemanticSearch):
+    def __init__(
+        self, model: SentenceTransformer = SentenceTransformer(LLM_MODEL)
+    ) -> None:
+        super().__init__(model)
+        self.chunk_embeddings = None
+        self.chunk_metadata = None
+        self._documents: List[Document] | None = None
+        self.doc_map: Dict[int, Document] | None = {}
+
+    @property
+    def documents(self) -> List[Document]:
+        if self._documents is None:
+            self._documents = []
+        return self._documents
+
+    @documents.setter
+    def documents(self, value: List[Document]) -> None:
+        self._documents = value
+
+    def build_chunk_embeddings(self, documents: List[Document]):
+        self.documents = documents
+        all_chunks: List[str] = []
+        chunk_metadata: List[Dict] = []
+
+        for doc_idx, document in enumerate(documents):
+            if document.description.strip(" ") == "":
+                continue
+            self.doc_map[document.id] = document
+            chunks = semantic_chunk(
+                document.description, max_sentences_per_chunk=4, overlap=1
+            )
+            for chunk_idx, chunk in enumerate(chunks):
+                all_chunks.append(chunk)
+                chunk_metadata.append(
+                    {
+                        "id": document.id,
+                        "chunk_id": chunk_idx,
+                        "total_chunks": len(chunks),
+                    }
+                )
+
+        self.chunk_embeddings = self.model.encode(all_chunks, show_progress_bar=True)
+        self.chunk_metadata = chunk_metadata
+        with open(CHUNK_EMBEDDING_CACHE_PATH, "wb") as f:
+            np.save(f, self.chunk_embeddings)
+
+        with open(CHUNK_METADATA_CACHE_PATH, "w") as f:
+            json.dump(
+                {"chunks": chunk_metadata, "total_chunks": len(all_chunks)}, f, indent=2
+            )
+        return self.chunk_embeddings
+
+    def load_or_create_chunk_embeddings(self, documents: List[Document]):
+        self.documents = documents
+        if not self.doc_map:
+            self.doc_map = {}
+        for doc in documents:
+            self.doc_map[doc.id] = doc
+
+        if CHUNK_EMBEDDING_CACHE_PATH.is_file() and CHUNK_METADATA_CACHE_PATH.is_file():
+            self.chunk_embeddings = np.load(CHUNK_EMBEDDING_CACHE_PATH)
+            with open(CHUNK_METADATA_CACHE_PATH, "r") as f:
+                self.chunk_metadata = json.load(f)
+
+            return self.chunk_embeddings
+
+        return self.build_chunk_embeddings(documents)
+
+    def search_chunks(self, query: str, limit: int):
+        embed_query = self.generate_embedding(query)
+        chunk_scores = []
+
+        for chunk_idx, chunk_embedding in enumerate(self.chunk_embeddings):
+            similarity_score = cosine_similarity(embed_query, chunk_embedding)
+            doc_idx = self.chunk_metadata["chunks"][chunk_idx]["id"]
+            chunk_scores.append(
+                {
+                    "chunk_idx": chunk_idx,
+                    "doc_idx": doc_idx,
+                    "score": similarity_score,
+                }
+            )
+
+        doc_ix_score_map = {}
+        for chunk in chunk_scores:
+            doc_id = chunk["doc_idx"]
+            if (
+                doc_id not in doc_ix_score_map
+                or chunk["score"] > doc_ix_score_map[doc_id]
+            ):
+                doc_ix_score_map[doc_id] = chunk["score"]
+
+        sorted_doc_by_score = dict(
+            sorted(doc_ix_score_map.items(), key=lambda x: x[1], reverse=True)[:limit]
+        )
+
+        final_list = []
+        for doc_id, score in sorted_doc_by_score.items():
+            final_list.append(
+                {
+                    "id": doc_id,
+                    "title": self.doc_map[doc_id].title,
+                    "description": self.doc_map[doc_id].description[:100],
+                    "score": round(score, SCORE_PRECISION),
+                }
+            )
+        return final_list
+
+
 def chunk(text: str, chunk_size: int, overlap: int) -> List[str]:
     tokens = text.split(" ")
     chunks = []
@@ -204,26 +243,43 @@ def chunk(text: str, chunk_size: int, overlap: int) -> List[str]:
         else:
             chunk = tokens[pos:]
 
-        str_chunk = reduce(lambda x, y: x + " " + y, chunk)
+        str_chunk = " ".join(chunk)
         chunks.append(str_chunk)
         pos += chunk_size - overlap
 
     return chunks
 
 
-def semantic_chunk(text: str, max_chunk_size: int, overlap: int):
+def semantic_chunk(text: str, max_sentences_per_chunk: int, overlap: int):
     sentence_end_signal = r"(?<=[.!?])\s+"
     sentences = re.split(sentence_end_signal, text)
     chunks = []
     pos = 0
     while pos < len(sentences) - overlap:
-        if pos + max_chunk_size < len(sentences):
-            chunk = sentences[pos : pos + max_chunk_size]
+        if pos + max_sentences_per_chunk < len(sentences):
+            chunk = sentences[pos : pos + max_sentences_per_chunk]
         else:
             chunk = sentences[pos:]
-        str_chunk = reduce(lambda x, y: x + " " + y, chunk)
+        str_chunk = " ".join(chunk)
         chunks.append(str_chunk)
 
-        pos += max_chunk_size - overlap
+        pos += max_sentences_per_chunk - overlap
 
     return chunks
+
+
+def embed_chunks():
+    documents = load_documents(MOVIE_PATH)
+    css = ChunkedSemanticSearch()
+    embeddings = css.load_or_create_chunk_embeddings(documents)
+    print(f"Generated {len(embeddings)} chunked embeddings")
+
+
+def search_chunks(query: str, limit: int):
+    documents = load_documents(MOVIE_PATH)
+    css = ChunkedSemanticSearch()
+    embeddings = css.load_or_create_chunk_embeddings(documents)
+    results = css.search_chunks(query, limit)
+    for idx, result in enumerate(results):
+        print(f"\n{idx}. {result['title']} (score: {result['score']:.4f})")
+        print(f"   {result["description"]}...")

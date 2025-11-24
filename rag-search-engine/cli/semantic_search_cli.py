@@ -2,8 +2,10 @@ import argparse
 
 from lib.semantic_search.search import (
     chunk,
+    embed_chunks,
     embed_query_text,
     embed_text,
+    search_chunks,
     search_semantic,
     semantic_chunk,
     verify_embeddings,
@@ -47,12 +49,21 @@ def main():
         "--overlap", type=int, default=0, help="overlap between semantic chunks"
     )
 
-    search_query = subparser.add_parser("search", help="search a query")
-    search_query.add_argument("query", type=str, help="a query to embed")
-    search_query.add_argument("--limit", type=int, default=5, help="top x search")
+    embed_chunks_subparser = subparser.add_parser("embed_chunks", help="embed chunks")
 
-    embed_chunks = subparser.add_parser("embed_chunks", help="embed chunks")
+    search_chunks_subparser = subparser.add_parser(
+        "search_chunked", help="search a query in chunks"
+    )
+    search_chunks_subparser.add_argument("query", type=str, help="a query to embed")
+    search_chunks_subparser.add_argument(
+        "--limit", type=int, default=5, help="top x search"
+    )
 
+    search_query_subparser = subparser.add_parser("search", help="search a query")
+    search_query_subparser.add_argument("query", type=str, help="a query to embed")
+    search_query_subparser.add_argument(
+        "--limit", type=int, default=5, help="top x search"
+    )
     args = parser.parse_args()
 
     match args.command:
@@ -84,6 +95,11 @@ def main():
             for idx, c in enumerate(chunks, start=1):
                 print(f"{idx}. {c}")
 
+        case "embed_chunks":
+            embed_chunks()
+
+        case "search_chunked":
+            search_chunks(args.query, args.limit)
         case _:
             parser.print_help()
     return
