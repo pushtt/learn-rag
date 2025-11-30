@@ -1,13 +1,13 @@
 from typing import List
 
 from lib.keyword_search.inverted_index import InvertedIndex
-from lib.models.movie import Movie
 from lib.keyword_search.process_text import clean_text
+from lib.models.movie import Document
 
 
-def get_doc_from_title(query: str,
-                       inverted_index: InvertedIndex
-                       ) -> tuple[bool, List[int]]:
+def get_doc_from_title(
+    query: str, inverted_index: InvertedIndex
+) -> tuple[bool, List[int]]:
 
     found = False
     clean_query = clean_text(query)
@@ -24,7 +24,7 @@ def get_doc_from_title(query: str,
     return found, list(set(doc_ids))
 
 
-def search_title(query: str, inverted_index: InvertedIndex) -> List[Movie]:
+def search_title(query: str, inverted_index: InvertedIndex) -> List[Document]:
     found, doc_ids = get_doc_from_title(query, inverted_index)
     if not found:
         return []

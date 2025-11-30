@@ -1,19 +1,27 @@
 import math
 from pathlib import Path
-from typing import Any, Counter, Dict, List
-import pickle
+from typing import Counter, Dict, List
 
-from lib.keyword_search.config import BM25_B, BM25_K1, DOC_LENGTH_CACHE_PATH, DOCMAP_CACHE_PATH, INDEX_CACHE_PATH, TF_CACHE_PATH
-from lib.keyword_search.model import Movie
+from lib.keyword_search.config import (
+    BM25_B,
+    BM25_K1,
+    DOC_LENGTH_CACHE_PATH,
+    DOCMAP_CACHE_PATH,
+    INDEX_CACHE_PATH,
+    TF_CACHE_PATH,
+)
 from lib.keyword_search.process_text import clean_text
+from lib.models.movie import Document
+from lib.utils import load_pickle, save_pickle
 
 
 class InvertedIndex:
     def __init__(
         self,
     ) -> None:
+        self.index_path: Path = INDEX_CACHE_PATH
         self.index: Dict[str, List[int]] = load_pickle(INDEX_CACHE_PATH)
-        self.docmap: Dict[int, Movie] = load_pickle(DOCMAP_CACHE_PATH)
+        self.docmap: Dict[int, Document] = load_pickle(DOCMAP_CACHE_PATH)
         self.term_frequencies: Dict[int, Counter] = load_pickle(TF_CACHE_PATH)
         self.doc_lengths: Dict[int, int] = load_pickle(DOC_LENGTH_CACHE_PATH)
 
@@ -39,8 +47,7 @@ class InvertedIndex:
         for length in self.doc_lengths.values():
             total_length += length
 
-        return total_length/total_doc
-
+        return total_length / total_doc
 
     def get_documents(self, term: str) -> List[int]:
         return sorted(self.index[term.lower()])
@@ -72,9 +79,12 @@ class InvertedIndex:
     def get_tfidf(self, doc_id: int, term: str) -> float:
         return self.get_tf(doc_id, term) * self.get_idf(term)
 
-
-    def get_bm25_tf(self, doc_id: int, term: str, k1: float = BM25_K1, b: float = BM25_B) -> float:
-        length_norm = 1 - b + b * (self.doc_lengths[doc_id]/self.__get_avg_doc_length())
+    def get_bm25_tf(
+        self, doc_id: int, term: str, k1: float = BM25_K1, b: float = BM25_B
+    ) -> float:
+        length_norm = (
+            1 - b + b * (self.doc_lengths[doc_id] / self.__get_avg_doc_length())
+        )
         tf = self.get_tf(doc_id, term)
         return (tf * (k1 + 1)) / (tf + k1 * length_norm)
 
@@ -85,9 +95,9 @@ class InvertedIndex:
 
         token = tokens[0]
         doc_count = len(self.docmap)
-        term_doc_count = len(self.index[token])
+        term_doc_count = len(self.index.get(token, []))
 
-        return math.log( (doc_count - term_doc_count + 0.5) / (term_doc_count + 0.5) + 1)
+        return math.log((doc_count - term_doc_count + 0.5) / (term_doc_count + 0.5) + 1)
 
     def get_bm25(self, doc_id: int, term: str):
         return self.get_bm25_idf(term) * self.get_bm25_tf(doc_id, term)
@@ -98,16 +108,16 @@ class InvertedIndex:
         for token in tokens:
             docs = self.index.get(token, [])
             for doc in docs:
-                scoring_docs.setdefault(doc,0)
+                scoring_docs.setdefault(doc, 0)
                 scoring_docs[doc] += self.get_bm25(doc, token)
 
-        sorted_scoring_docs = sorted(scoring_docs.items(),
-                                          key=lambda x: x[1],
-                                          reverse=True)
+        sorted_scoring_docs = sorted(
+            scoring_docs.items(), key=lambda x: x[1], reverse=True
+        )
 
         return dict(sorted_scoring_docs[:limit])
 
-    def build(self, movies: List[Movie]) -> None:
+    def build(self, movies: List[Document]) -> None:
         for movie in movies:
             self.__add_document(movie.id, f"{movie.title} {movie.description}")
             self.docmap[movie.id] = movie
@@ -121,17 +131,5 @@ class InvertedIndex:
     def load(self) -> None:
         self.index = load_pickle(INDEX_CACHE_PATH)
         self.term_frequencies = load_pickle(TF_CACHE_PATH)
-        self. docmap = load_pickle(DOCMAP_CACHE_PATH)
+        self.docmap = load_pickle(DOCMAP_CACHE_PATH)
         self.doc_lengths = load_pickle(DOC_LENGTH_CACHE_PATH)
-
-
-def save_pickle(obj: Any, path: Path) -> None:
-    with open(path, "wb") as f:
-        pickle.dump(obj, f)
-
-def load_pickle(path: Path) -> Dict:
-    if not path.exists():
-        return {}
-
-    with open(path, "rb") as f:
-        return pickle.load(f)

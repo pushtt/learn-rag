@@ -252,15 +252,21 @@ def chunk(text: str, chunk_size: int, overlap: int) -> List[str]:
 
 def semantic_chunk(text: str, max_sentences_per_chunk: int, overlap: int):
     sentence_end_signal = r"(?<=[.!?])\s+"
-    sentences = re.split(sentence_end_signal, text)
+    text_strip = text.strip(" ")
+    sentences = re.split(sentence_end_signal, text_strip)
+    if len(sentences) == 1 and not re.findall(r"([.!?])$", sentences[0]):
+        return sentences
+
     chunks = []
     pos = 0
     while pos < len(sentences) - overlap:
         if pos + max_sentences_per_chunk < len(sentences):
             chunk = sentences[pos : pos + max_sentences_per_chunk]
+            chunk_strip = [s.strip(" ") for s in chunk if s.strip(" ") != ""]
         else:
             chunk = sentences[pos:]
-        str_chunk = " ".join(chunk)
+            chunk_strip = [s.strip(" ") for s in chunk if s.strip(" ") != ""]
+        str_chunk = " ".join(chunk_strip)
         chunks.append(str_chunk)
 
         pos += max_sentences_per_chunk - overlap

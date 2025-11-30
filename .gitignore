@@ -10,3 +10,4 @@ __pycache__/
 # Hidden file
 .data
 .DS_Store
+.env

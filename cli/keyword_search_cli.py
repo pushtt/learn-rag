@@ -5,7 +5,7 @@ import argparse
 from lib.keyword_search.config import BM25_B, BM25_K1
 from lib.keyword_search.inverted_index import InvertedIndex
 from lib.keyword_search.search_with_query import search_title
-from lib.models.movie import load_movies, MOVIE_PATH
+from lib.models.movie import MOVIE_PATH, load_documents
 
 
 def main() -> None:
@@ -16,7 +16,6 @@ def main() -> None:
     search_parser = subparsers.add_parser("search", help="Search movies using BM25")
     search_parser.add_argument("query", type=str, help="Search query")
 
-
     idf_parser = subparsers.add_parser("idf", help="Inverse Document Frequency")
     idf_parser.add_argument("term", help="Term related Inverse Document Frequency")
 
@@ -25,27 +24,43 @@ def main() -> None:
     tf_parser.add_argument("term", type=str, help="Tf for term in docId")
 
     tfidf_parser = subparsers.add_parser("tfidf", help="Inverse Document Frequency")
-    tfidf_parser.add_argument("doc_id", type=int, help="Term related Inverse Document Frequency")
-    tfidf_parser.add_argument("term", type=str, help="Term related Inverse Document Frequency")
+    tfidf_parser.add_argument(
+        "doc_id", type=int, help="Term related Inverse Document Frequency"
+    )
+    tfidf_parser.add_argument(
+        "term", type=str, help="Term related Inverse Document Frequency"
+    )
 
     bm25_tf_parser = subparsers.add_parser(
-       "bm25tf", help="Get BM25 TF score for a given document ID and term"
+        "bm25tf", help="Get BM25 TF score for a given document ID and term"
     )
     bm25_tf_parser.add_argument("doc_id", type=int, help="Document ID")
     bm25_tf_parser.add_argument("term", type=str, help="Term to get BM25 TF score for")
-    bm25_tf_parser.add_argument("k1", type=float, nargs='?', default=BM25_K1, help="Tunable BM25 K1 parameter")
-    bm25_tf_parser.add_argument("b", type=float, nargs='?', default=BM25_B, help="Tunable BM25 B parameter")
+    bm25_tf_parser.add_argument(
+        "k1", type=float, nargs="?", default=BM25_K1, help="Tunable BM25 K1 parameter"
+    )
+    bm25_tf_parser.add_argument(
+        "b", type=float, nargs="?", default=BM25_B, help="Tunable BM25 B parameter"
+    )
 
-    bm25_idf_parser = subparsers.add_parser('bm25idf', help="Get BM25 IDF score for a given term")
-    bm25_idf_parser.add_argument("term", type=str, help="Term to get BM25 IDF score for")
+    bm25_idf_parser = subparsers.add_parser(
+        "bm25idf", help="Get BM25 IDF score for a given term"
+    )
+    bm25_idf_parser.add_argument(
+        "term", type=str, help="Term to get BM25 IDF score for"
+    )
 
-    bm25search_parser = subparsers.add_parser("bm25search", help="Search movies using full BM25 scoring")
+    bm25search_parser = subparsers.add_parser(
+        "bm25search", help="Search movies using full BM25 scoring"
+    )
     bm25search_parser.add_argument("query", type=str, help="Search query")
-    bm25search_parser.add_argument("--limit", type=str, default=5 ,help="Limit search query")
+    bm25search_parser.add_argument(
+        "--limit", type=str, default=5, help="Limit search query"
+    )
 
     args = parser.parse_args()
 
-    movies = load_movies(MOVIE_PATH)
+    movies = load_documents(MOVIE_PATH)
     inverted_index = InvertedIndex()
 
     match args.command:
@@ -73,7 +88,9 @@ def main() -> None:
         case "tfidf":
             inverted_index.load()
             tf_idf = inverted_index.get_tfidf(args.doc_id, args.term)
-            print(f"TF-IDF score of '{args.term}' in document '{args.doc_id}': {tf_idf:.2f}")
+            print(
+                f"TF-IDF score of '{args.term}' in document '{args.doc_id}': {tf_idf:.2f}"
+            )
 
         case "bm25idf":
             inverted_index.load()
@@ -83,13 +100,17 @@ def main() -> None:
         case "bm25tf":
             inverted_index.load()
             bm25tf = inverted_index.get_bm25_tf(args.doc_id, args.term, args.k1, args.b)
-            print(f"BM25 TF score of '{args.term}' in document '{args.doc_id}': {bm25tf:.2f}")
+            print(
+                f"BM25 TF score of '{args.term}' in document '{args.doc_id}': {bm25tf:.2f}"
+            )
 
         case "bm25search":
             inverted_index.load()
             top_searched_docs = inverted_index.bm25_search(args.query, args.limit)
             for doc_id, bm25_scores in top_searched_docs.items():
-                print(f"({doc_id}) {inverted_index.docmap[doc_id].title} - Score: {bm25_scores:.2f}")
+                print(
+                    f"({doc_id}) {inverted_index.docmap[doc_id].title} - Score: {bm25_scores:.2f}"
+                )
 
         case _:
             parser.print_help()
